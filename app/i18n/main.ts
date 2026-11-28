@@ -45,5 +45,7 @@ function getInstance(): I18n {
  * @returns {string} The translated string.
  */
 export function t(key: string, options?: TOptions): string {
-    return getInstance().t(key, options);
+    const i18nInstance = getInstance();
+
+    return options === undefined ? i18nInstance.t(key) : i18nInstance.t(key, options);
 }

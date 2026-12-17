@@ -2,7 +2,7 @@ import React, { Component } from 'react';
 import { connect } from 'react-redux';
 
 import type { IConference, IState } from '../../../types';
-import { Conference } from '../../conference';
+import { Conference, formatConferenceName } from '../../conference';
 import config from '../../config';
 import Spinner from '../../shared/components/Spinner';
 import { createConferenceObjectFromURL } from '../../utils';
@@ -48,19 +48,7 @@ class MeetingApp extends Component<IProps, IMeetingAppState> {
             'navigate-to-conference',
             (conference: any) => {
                 if (conference && typeof conference === 'object' && conference.room) {
-                    try {
-                        const defaultURL = this.props._serverURL || config.defaultServerURL;
-                        const serverURL = conference.serverURL || defaultURL;
-                        const url = new URL(conference.room, serverURL);
-
-                        document.title = url.href;
-                    } catch (e) {
-                        const defaultURL = this.props._serverURL || config.defaultServerURL;
-                        const serverURL = conference.serverURL || defaultURL;
-
-                        document.title = `${serverURL}/${conference.room}`;
-                    }
-                    this.setState({ conference });
+                    this._setConference(conference);
                 } else {
                     console.warn('Invalid conference object received over IPC');
                 }
@@ -83,7 +71,7 @@ class MeetingApp extends Component<IProps, IMeetingAppState> {
                 );
 
                 if (conference?.room) {
-                    this.setState({ conference });
+                    this._setConference(conference);
                 }
             }
         );
@@ -105,6 +93,30 @@ class MeetingApp extends Component<IProps, IMeetingAppState> {
         if (this._removeProtocolDataListener) {
             this._removeProtocolDataListener();
         }
+    }
+
+    /**
+     * Stores the conference and updates the window title to the call name.
+     *
+     * @param {IConference} conference - Conference details.
+     * @returns {void}
+     */
+    _setConference(conference: IConference) {
+        const serverURL = conference.serverURL
+            || this.props._serverURL
+            || config.defaultServerURL;
+        let roomName = conference.room;
+
+        try {
+            const url = new URL(conference.room, serverURL);
+
+            roomName = url.pathname.split('/').pop() || roomName;
+        } catch {
+            // Keep the raw room name if it cannot be parsed as a URL.
+        }
+
+        document.title = formatConferenceName(roomName) || config.appName;
+        this.setState({ conference });
     }
 
     /**

@@ -18,6 +18,7 @@ import Spinner from '../../shared/components/Spinner';
 import { parseURLParams } from '../../utils/parseURLParams';
 import { conferenceEnded, conferenceJoined } from '../actions';
 import JitsiMeetExternalAPI from '../external_api';
+import { formatConferenceName } from '../functions';
 import { LoadingIndicator, Wrapper } from '../styled';
 
 interface IProps {
@@ -140,7 +141,7 @@ class Conference extends Component<IProps, IConferenceState> {
             this._conference.serverURL = this._conference.serverURL.replace(appProtocolSurplus, 'https://');
         }
         const url = new URL(this._conference.room, this._conference.serverURL);
-        const roomName = url.pathname.split('/').pop();
+        const roomName = url.pathname.split('/').pop() || this._conference.room;
         const host = this._conference.serverURL.replace(/https?:\/\//, '');
         const searchParameters = Object.fromEntries(url.searchParams);
         const hashParameters = parseURLParams(url);
@@ -200,6 +201,9 @@ class Conference extends Component<IProps, IConferenceState> {
 
         this._api.on('suspendDetected', this._onVideoConferenceEnded);
         this._api.on('readyToClose', this._onVideoConferenceEnded);
+        this._api.on('subjectChange', ({ subject }: { subject?: string; }) => {
+            document.title = subject || formatConferenceName(roomName) || config.appName;
+        });
         this._api.on('pipLeft', () => {
             window.jitsiElectronApp.ipc.send('restore-meeting-window');
         });

@@ -71,7 +71,7 @@ class MeetingApp extends Component<IProps, IMeetingAppState> {
                 );
 
                 if (conference?.room) {
-                    this._setConference(conference);
+                    window.jitsiElectronApp.ipc.send('open-meeting-window', conference);
                 }
             }
         );

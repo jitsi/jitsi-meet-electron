@@ -121,8 +121,8 @@ let mainWindow: BrowserWindow | null = null;
 let meetingWindow: BrowserWindow | null = null;
 
 /**
- * The conference last sent to the meeting window, or null when unknown (no
- * meeting window, or a protocol URL changed it without us knowing).
+ * The conference last sent to the meeting window, or null when no meeting
+ * window is open.
  */
 let currentConference: IConference | null = null;
 
@@ -139,6 +139,8 @@ let webrtcInternalsWindow: BrowserWindow | null = null;
 const appProtocolSurplus = `${config.appProtocolPrefix}://`;
 let rendererReady = false;
 let protocolDataForFrontApp: string | null = null;
+let meetingRendererReady = false;
+let protocolDataForMeetingApp: string | null = null;
 
 /**
  * Whether the automatic update check already ran in this app run. The
@@ -406,25 +408,32 @@ function createWebRTCInternalsWindow() {
  * Handler for application protocol links to initiate a conference.
  *
  * @param {string} fullProtocolCall - The protocol call (e.g. jitsi-meet://test).
- * @returns {void}
+ * @returns {boolean} Whether the protocol call was valid and handled.
  */
-function handleProtocolCall(fullProtocolCall?: string) {
+function handleProtocolCall(fullProtocolCall?: string): boolean {
     // don't touch when something is bad
     if (
         !fullProtocolCall
         || fullProtocolCall.trim() === ''
         || fullProtocolCall.indexOf(appProtocolSurplus) !== 0
     ) {
-        return;
+        return false;
     }
 
-    const inputURL = fullProtocolCall.replace(appProtocolSurplus, '');
+    const inputURL = fullProtocolCall.replace(appProtocolSurplus, '').trim().replace(/\/+$/, '');
+
+    if (!inputURL || /^[a-zA-Z][a-zA-Z\d+.-]*:$/.test(inputURL)) {
+        return false;
+    }
 
     if (meetingWindow) {
-        currentConference = null;
-        meetingWindow.webContents.send('protocol-data-msg', inputURL);
+        if (meetingRendererReady) {
+            meetingWindow.webContents.send('protocol-data-msg', inputURL);
+        } else {
+            protocolDataForMeetingApp = inputURL;
+        }
 
-        return;
+        return true;
     }
 
     if (app.isReady() && mainWindow === null) {
@@ -439,6 +448,8 @@ function handleProtocolCall(fullProtocolCall?: string) {
             .send('protocol-data-msg', inputURL);
         protocolDataForFrontApp = null;
     }
+
+    return true;
 }
 
 /**
@@ -495,13 +506,6 @@ if (isDev) {
 
 app.on('second-instance', (event, commandLine) => {
     /**
-     * If someone launches the application again, bring the launcher window
-     * back into focus - recreating it if it was closed - without touching
-     * running meetings.
-     */
-    showLauncherWindow();
-
-    /**
      * This is for windows [win32]
      * so when someone tries to enter something like jitsi-meet://test
      * while app is opened it will trigger protocol handler.
@@ -509,9 +513,16 @@ app.on('second-instance', (event, commandLine) => {
      */
     const protocolArg = commandLine.find(arg => arg.startsWith(appProtocolSurplus));
 
-    if (protocolArg) {
-        handleProtocolCall(protocolArg);
+    if (protocolArg && handleProtocolCall(protocolArg)) {
+        return;
     }
+
+    /**
+     * If someone launches the application again, bring the launcher window
+     * back into focus - recreating it if it was closed - without touching
+     * running meetings.
+     */
+    showLauncherWindow();
 });
 
 app.on('window-all-closed', () => {
@@ -565,6 +576,15 @@ ipcMain.on('renderer-ready', event => {
     }
 
     // Meeting window is ready.
+    if (meetingWindow && event.sender.id === meetingWindow.webContents.id) {
+        meetingRendererReady = true;
+        if (protocolDataForMeetingApp) {
+            meetingWindow
+                .webContents
+                .send('protocol-data-msg', protocolDataForMeetingApp);
+            protocolDataForMeetingApp = null;
+        }
+    }
 });
 
 /**
@@ -681,6 +701,10 @@ async function openMeetingWindow(event: IpcMainEvent, conference: IConference) {
         const target = meetingWindow;
         let confirmed = false;
 
+        if (event.sender === target.webContents) {
+            focusMeetingWindow(target);
+        }
+
         newCallPending = true;
         try {
             confirmed = await confirmNewCall(
@@ -722,6 +746,9 @@ async function openMeetingWindow(event: IpcMainEvent, conference: IConference) {
 
         return { action: 'deny' };
     };
+
+    meetingRendererReady = false;
+    protocolDataForMeetingApp = null;
 
     meetingWindow = new BrowserWindow({
         width: 1200,
@@ -769,6 +796,8 @@ async function openMeetingWindow(event: IpcMainEvent, conference: IConference) {
     meetingWindow.on('closed', () => {
         meetingWindow = null;
         currentConference = null;
+        meetingRendererReady = false;
+        protocolDataForMeetingApp = null;
     });
 
     meetingWindow.once('ready-to-show', () => {
